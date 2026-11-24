@@ -83,6 +83,30 @@ class CampaignAccess(permissions.BasePermission):
         )
 
 
+class AutomationsAccess(permissions.BasePermission):
+    """Automations: the people the sidebar shows it to — admins, general
+    managers and the sales manager, a custom role granted 'automations', and the
+    spectator, who reads it (its writes are refused by
+    SpectatorReadOnlyMiddleware).
+
+    It was IsAuthenticated alone, so anyone signed in — a BDE, a tele caller —
+    could create, run or delete a rule through the API even with no Automations
+    in their sidebar, and a rule can reassign, re-status and message leads by
+    the hundred.
+    """
+    def has_permission(self, request, view):
+        u = request.user
+        if not (u and u.is_authenticated):
+            return False
+        if watches_everything(u):
+            return True
+        # A custom role's own list, or the sales manager's (User.can).
+        granted = u.can('automations')
+        if granted is not None:
+            return granted
+        return bool(u.is_staff or u.is_general_manager)
+
+
 class MetaIntegrationAccess(permissions.BasePermission):
     """The Meta integration: admins, plus the leads manager who owns lead sources.
 

@@ -51,17 +51,27 @@ class IsAdminOrManager(permissions.BasePermission):
 class ConfigView(APIView):
     permission_classes = [IsAdminOrGeneralManager]
 
+    # What the sales manager may change here: whether leads are shared out
+    # automatically, and how. The rest of this record — the reminder hour, the
+    # meeting times — is set by an admin; the meeting settings are Settings,
+    # which is not among the sales manager's modules (see AIMeetingConfigView).
+    ASSIGNMENT_FIELDS = ('assignment_strategy', 'auto_assign_enabled')
+
     def get(self, request):
         config = engine.get_or_create_config()
         serializer = ManagerConfigSerializer(config)
         return Response(serializer.data)
 
     def put(self, request):
-        if not request.user.is_staff:
-            return Response({'error': 'Only admins can update config'},
+        from leads.access import can_run_auto_assign
+        if not can_run_auto_assign(request.user):
+            return Response({'error': 'Only admins and the sales manager can change auto-assign.'},
                             status=status.HTTP_403_FORBIDDEN)
+        data = request.data
+        if not request.user.is_staff:
+            data = {k: data[k] for k in self.ASSIGNMENT_FIELDS if k in data}
         config = engine.get_or_create_config()
-        serializer = ManagerConfigSerializer(config, data=request.data, partial=True)
+        serializer = ManagerConfigSerializer(config, data=data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data)
@@ -243,8 +253,17 @@ class AIDashboardView(APIView):
         # Auto-generate daily targets if missing for any monthly target, and adjust future ones
         engine.sync_daily_targets(month, year)
 
-        # Get all active agents
-        agents = User.objects.filter(is_active=True).exclude(is_staff=True).order_by('first_name')
+        # The sales team — tele callers and BDEs, the people targets are set
+        # for — and anyone else who already has a target this month, so a
+        # target set before this rule does not drop out of sight. It was every
+        # active account that was not an admin: the spectator and the accounts,
+        # documentation, purchase and project staff each had a card and a
+        # "Set Target" link.
+        from users.models import ROLE_BDE, ROLE_TELE_CALLER
+        targeted = MonthlyTarget.objects.filter(month=month, year=year).values('agent_id')
+        agents = (User.objects.filter(is_active=True)
+                  .filter(Q(role__in=(ROLE_TELE_CALLER, ROLE_BDE)) | Q(id__in=targeted))
+                  .order_by('first_name'))
 
         agent_data = []
         for agent in agents:
@@ -261,12 +280,13 @@ class AIDashboardView(APIView):
             total_leads = Lead.objects.filter(assigned_to=agent).count()
 
             name = f"{agent.first_name} {agent.last_name}".strip() or agent.username
-            role = "General Manager" if agent.is_general_manager else ("Manager" if agent.is_manager else "Agent")
 
             agent_data.append({
                 'id': agent.id,
                 'name': name,
-                'role': role,
+                # "Tele Caller" / "BDE" — and for anyone here only for a target
+                # set earlier, their own role, which says why they stand out.
+                'role': agent.get_role_display(),
                 'active_leads': active_leads,
                 'total_leads': total_leads,
                 'daily_progress': daily_progress,
@@ -408,19 +428,35 @@ class AutoAssignView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
-        if not request.user.is_staff:
-            return Response({'error': 'Only admins can trigger auto-assign'},
+        from leads.access import can_run_auto_assign
+        if not can_run_auto_assign(request.user):
+            return Response({'error': 'Only admins and the sales manager can run auto-assign.'},
                             status=status.HTTP_403_FORBIDDEN)
 
         from leads.models import Lead
-        unassigned = Lead.objects.filter(assigned_to__isnull=True)
+        # The leads still waiting for someone to work them: not in the Trash,
+        # not archived, and not already finished (the same two statuses the
+        # workload count treats as done). Handing those out put owners on
+        # trashed leads and filled the tele callers' lists with finished ones.
+        unassigned = (Lead.objects.filter(assigned_to__isnull=True, is_trashed=False, is_archived=False)
+                      .exclude(status__in=engine.FINISHED_STATUSES))
+        # "Assigned 0 leads" said nothing about why; these two are why.
+        config = engine.get_or_create_config()
+        if not config.auto_assign_enabled or config.assignment_strategy == 'manual':
+            return Response({'assigned': 0,
+                             'message': 'Auto-assign is switched off (or set to Manual) in Config — nothing was assigned.'})
+        from users.models import User, ROLE_TELE_CALLER
+        if not User.objects.filter(is_active=True, role=ROLE_TELE_CALLER).exists():
+            return Response({'assigned': 0,
+                             'message': 'There is no active tele caller to give leads to — nothing was assigned.'})
         count = 0
         for lead in unassigned:
             result = engine.assign_lead(lead)
             if result:
                 count += 1
 
-        return Response({'message': f'Successfully assigned {count} leads.'})
+        return Response({'assigned': count,
+                         'message': f'Assigned {count} lead{"" if count == 1 else "s"} to the tele callers.'})
 
 
 # ─── Generate Reminders ──────────────────────────────────────────────────────

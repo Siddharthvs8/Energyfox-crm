@@ -264,9 +264,12 @@ const COMPANY_PERFORMANCE_ROLES = ["superadmin", "admin", "coo", "sales_manager"
 // which are everyone's, and Rewards and Manager, granted at their own doors.
 // Inventory is the group: its quotations are theirs to change, the rest to read
 // (RetailInventoryAccess on the server). Team is read-only to them as well.
+// Automations and the AI Manager are how leads are handed out automatically,
+// which is theirs to run (leads.access.can_run_auto_assign).
 const SALES_MANAGER_HREFS = [
   "/", "/leads", "/converted", "/closed-deals", "/calls", "/tasks", "/leaderboard",
   "/rewards", "/referral-rewards", "/company-performance", "/manager", "/team", "/branches",
+  "/automations", "/ai-manager",
 ];
 
 const CLOSED_DEALS_ROLES = [
@@ -741,6 +744,12 @@ export default function DashboardLayout({
       companyPerformance: true, perm: "company-performance" },
     { href: `/manager`,       label: "Manager",         Icon: Nav.Admin, managerFeature: true },
     { href: `/automations`,   label: "Automations",    Icon: Nav.Automation, adminOnly: true },
+    // Auto-assign on/off and how leads are shared out — the strategy the
+    // "AI Auto-Assign" automation action follows — plus targets and meetings.
+    // The page was only reachable by typing its address; admins and general
+    // managers get it as before (IsAdminOrGeneralManager), and the sales
+    // manager through SALES_MANAGER_HREFS.
+    { href: `/ai-manager`,    label: "AI Manager",     Icon: Nav.AIManager, adminOnly: true },
     { href: `/meta`,          label: "Meta Integration",Icon: Nav.Meta, strictAdminOnly: true, leadsDeskFeature: true },
     { href: `/team`,          label: "Team",            Icon: Nav.Team, inB2B: true },
     { href: `/branches`,      label: "Branches",        Icon: Nav.Admin, adminOnly: true },

@@ -1,6 +1,8 @@
-from rest_framework import viewsets, status, permissions
+from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+
+from core.permissions import AutomationsAccess
 
 from .models import AutomationRule, AutomationLog
 from .serializers import AutomationRuleSerializer, AutomationLogSerializer
@@ -122,7 +124,8 @@ class AutomationRuleViewSet(viewsets.ModelViewSet):
     """Full CRUD for automation rules with toggle, test, and logs actions."""
     queryset = AutomationRule.objects.all()
     serializer_class = AutomationRuleSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    # The audience the sidebar shows Automations to, sales manager included.
+    permission_classes = [AutomationsAccess]
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)

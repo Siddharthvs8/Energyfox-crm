@@ -9,6 +9,7 @@ import DocumentationStage2Section from "./DocumentationStage2Section";
 
 import ActivityTimeline from "@/components/ActivityTimeline";
 import DocumentationRemarks from "@/components/DocumentationRemarks";
+import { SiteVisitCard, type SiteVisitData } from "@/components/SiteVisitDetails";
 import { DetailSkeleton } from "@/components/Skeleton";
 type Stage2Detail = {
   id: number;
@@ -25,6 +26,7 @@ type Stage2Detail = {
   is_complete: boolean;
   can_edit: boolean;
   record: { completed_by_name: string | null; completed_at: string | null } | null;
+  site_visit: SiteVisitData;
 };
 
 type StaffOption = { id: number; name: string; branch_name?: string | null };
@@ -144,6 +146,13 @@ export default function DocumentationStage2DetailPage({ params: paramsPromise }:
           <Detail label="Reached Stage 2" value={data.pushed_at ? new Date(data.pushed_at).toLocaleString("en-IN") : null} />
         </div>
       </div>
+
+      {/* The site visit, read-only, as Stage 1 shows it: every field and the
+          site's map pin. Of its files only the customer's documents (Aadhaar,
+          PAN, …) — the visit's own photos are in "Documentation Stage 1 Images"
+          further down, and showing them twice helps nobody. */}
+      <SiteVisitCard className="mt-5" siteVisit={data.site_visit}
+        productName={data.product_name} bdeName={data.bde_name} files="shared" />
 
       {/* Documentation Stage 2 form */}
       <DocumentationStage2Section

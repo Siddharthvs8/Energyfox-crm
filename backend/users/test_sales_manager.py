@@ -2,9 +2,11 @@
 
 Dashboard, Leads, Converted Leads, Closed Deals, Calls, Tasks, Inventory (the
 quotations to change, the rest to read), Leaderboard, Rewards, Referral Rewards,
-Company Performance, Manager, Team (to read) and Branches. Everything behind the
-sale — documentation, accounts, purchase, project, liasoning — and the admin
-screens are closed, at the API as well as in the sidebar.
+Company Performance, Manager, Team (to read), Branches, and the two that hand
+leads out automatically — Automations and the AI Manager's auto-assign.
+Everything behind the sale — documentation, accounts, purchase, project,
+liasoning — and the other admin screens are closed, at the API as well as in
+the sidebar.
 """
 from django.test import TestCase
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -75,6 +77,19 @@ class SalesManagerModulesTests(TestCase):
         d = self.get('/api/leads/').json()
         rows = d if isinstance(d, list) else d['results']
         self.assertEqual({r['first_name'] for r in rows}, {'Asha', 'Biju'})
+
+    def test_handing_out_leads_automatically_is_theirs(self):
+        """Automations (the rules that assign new leads) and the AI Manager's
+        auto-assign (on/off, the strategy, "Auto-Assign")."""
+        from leads.access import can_run_auto_assign
+        self.assertFalse(self.sm.kept_out_of('automations'))
+        self.assertTrue(can_run_auto_assign(self.sm))
+        self.assertEqual(self.get('/api/automations/').status_code, 200)
+        self.assertEqual(self.get('/api/ai-manager/config/').status_code, 200)
+        self.assertEqual(self.send('put', '/api/ai-manager/config/',
+                                   {'assignment_strategy': 'round_robin'}).status_code, 200)
+        # Settings stays closed, the AI meeting times with it.
+        self.assertEqual(self.send('patch', '/api/ai-manager/meeting-config/', {}).status_code, 403)
 
     def test_its_own_modules_open(self):
         self.assertTrue(can_access_closed_deals(self.sm))

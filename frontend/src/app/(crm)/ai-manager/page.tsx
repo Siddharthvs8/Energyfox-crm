@@ -143,6 +143,9 @@ export default function AIManagerPage({ params: paramsPromise }: { params: Promi
   const [loading, setLoading] = useState(true);
   const [dashboard, setDashboard] = useState<any>(null);
   const [users, setUsers] = useState<any[]>([]);
+  // Who is looking: the sales manager runs auto-assign here, but the rest of
+  // the configuration (the reminder hour) stays an admin's.
+  const [me, setMe] = useState<{ is_staff?: boolean } | null>(null);
 
   // Modals
   const [showTargetModal, setShowTargetModal] = useState(false);
@@ -214,6 +217,11 @@ export default function AIManagerPage({ params: paramsPromise }: { params: Promi
   }, [api, month, year]);
 
   useEffect(() => { fetchDashboard(); }, [fetchDashboard]);
+
+  useEffect(() => {
+    api(`/api/users/me/`).then(r => (r.ok ? r.json() : null)).then(setMe).catch(() => {});
+  }, [api]);
+  const isAdmin = !!me?.is_staff;
 
   // ─── Actions ────────────────────────────────────────────────────────────────
   const saveTarget = async () => {
@@ -317,16 +325,27 @@ export default function AIManagerPage({ params: paramsPromise }: { params: Promi
   };
 
   const saveConfig = async () => {
-    await api(`/api/ai-manager/config/`, {
+    const r = await api(`/api/ai-manager/config/`, {
       method: "PUT",
       body: JSON.stringify(configForm),
     });
+    // A refusal used to close the dialog as if it had saved.
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      alert(d.error || "Could not save the configuration.");
+      return;
+    }
     setShowConfigModal(false);
     fetchDashboard();
   };
 
+  // Hands out every unassigned lead at once, so it asks first, and then says
+  // what it did — it used to run without a word either way.
   const triggerAutoAssign = async () => {
-    await api(`/api/ai-manager/auto-assign/`, { method: "POST" });
+    if (!confirm("Share out every unassigned lead to the tele callers now, using the assignment strategy?")) return;
+    const r = await api(`/api/ai-manager/auto-assign/`, { method: "POST" });
+    const d = await r.json().catch(() => ({}));
+    alert(r.ok ? (d.message || "Done.") : (d.error || "Could not run auto-assign."));
     fetchDashboard();
   };
 
@@ -916,9 +935,18 @@ export default function AIManagerPage({ params: paramsPromise }: { params: Promi
               className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-400"
             >
               <option value="">Select Agent</option>
-              {users.filter((u: any) => !u.is_staff).map((u: any) => (
-                <option key={u.id} value={u.id}>{u.first_name} {u.last_name} ({u.username})</option>
-              ))}
+              {/* The same people the board above shows: the sales team, and
+                  anyone already holding a target this month. Not a suspended
+                  account — it cannot work a target. */}
+              {users.filter((u: any) => !u.suspended && (["tele_caller", "bde"].includes(u.role)
+                  || agents.some((a: { id: number }) => a.id === u.id))).map((u: any) => {
+                // Named as on the board: an account with no name is its username,
+                // rather than a bare "(username)".
+                const name = `${u.first_name || ""} ${u.last_name || ""}`.trim() || u.username;
+                return (
+                  <option key={u.id} value={u.id}>{name}{name !== u.username ? ` (${u.username})` : ""}</option>
+                );
+              })}
             </select>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -1122,9 +1150,13 @@ export default function AIManagerPage({ params: paramsPromise }: { params: Promi
             <input
               type="number" min="0" max="23"
               value={configForm.reminder_hour}
+              disabled={!isAdmin}
               onChange={e => setConfigForm(f => ({ ...f, reminder_hour: parseInt(e.target.value) || 9 }))}
-              className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-400"
+              className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-400 disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed"
             />
+            {!isAdmin && (
+              <p className="text-[11px] text-slate-400 mt-1">Set by an admin. The strategy and auto-assign above are yours to change.</p>
+            )}
           </div>
           <button onClick={saveConfig} className="w-full py-2.5 bg-violet-600 text-white rounded-xl text-sm font-bold hover:bg-violet-700 transition-all shadow-sm">
             Save Configuration

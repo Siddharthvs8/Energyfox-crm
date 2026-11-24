@@ -135,7 +135,7 @@ export default function DocumentationStatusDetail({ params: paramsPromise }: { p
           the Attachments gallery below, so the card leaves them out. */}
       {data.site_visit && (
         <SiteVisitCard className="mt-5" siteVisit={data.site_visit}
-          productName={data.product_name} bdeName={data.bde_name} withFiles={false} />
+          productName={data.product_name} bdeName={data.bde_name} files="none" />
       )}
 
       {/* Documentation Stage 1 data */}

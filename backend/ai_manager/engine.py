@@ -12,6 +12,11 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.utils import timezone
 
 
+# A lead in one of these is done with: it counts towards nobody's workload, and
+# "Auto-assign" does not hand it out.
+FINISHED_STATUSES = ('converted', 'not_interested')
+
+
 def get_or_create_config():
     """Get the singleton ManagerConfig for the current tenant."""
     from .models import ManagerConfig
@@ -31,21 +36,16 @@ def assign_lead(lead):
     if not config.auto_assign_enabled or config.assignment_strategy == 'manual':
         return None
 
-    from users.models import User
-    # Only assign to active, non-staff, non-manager agents
-    agents = User.objects.filter(
-        is_active=True, is_staff=False, is_manager=False
-    ).order_by('id')
-
-    if not agents.exists():
-        # Fallback 1: assign to managers if no agents
-        agents = User.objects.filter(
-            is_active=True, is_manager=True
-        ).order_by('id')
-
-    if not agents.exists():
-        # Fallback 2: assign to any active user (staff / superadmin)
-        agents = User.objects.filter(is_active=True).order_by('id')
+    from users.models import User, ROLE_TELE_CALLER
+    # The tele callers, active ones only. A new lead is the tele-calling side's
+    # to work (leads.access.can_add_leads); it reaches a BDE as a hand-off for
+    # the site visit, never straight from the queue. The pool used to be every
+    # active account that was neither admin nor branch manager — accounts,
+    # documentation, purchase and project staff, the spectator, the sales
+    # manager — and its fallbacks reached the managers and then anyone at all.
+    # With no tele caller to give it to, the lead now waits for someone to
+    # assign it by hand.
+    agents = User.objects.filter(is_active=True, role=ROLE_TELE_CALLER).order_by('id')
 
     if not agents.exists():
         return None
@@ -86,14 +86,12 @@ def _workload_balanced_assign(agents):
     from leads.scopes import closed_deals, received_value
     from django.db.models import Count, Q
 
-    terminal_statuses = ['converted', 'not_interested']
-
     agent_workloads = []
     for agent in agents:
         active_count = Lead.objects.filter(
             assigned_to=agent
         ).exclude(
-            status__in=terminal_statuses
+            status__in=FINISHED_STATUSES
         ).count()
         agent_workloads.append((agent, active_count))
 

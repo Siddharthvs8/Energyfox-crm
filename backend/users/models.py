@@ -139,9 +139,14 @@ B2B_ONLY_ROLES = (ROLE_STORE_MANAGER, ROLE_STORE_KEEPER, ROLE_ACCOUNTS_B2B)
 # from this list, the way a custom role's is from its own (see User.can).
 # Tasks and Referral Rewards are everyone's; Rewards and Manager have no key and
 # are granted at their own doors. Mirrored by SALES_MANAGER_HREFS in the layout.
+#
+# Automations is theirs because handing out leads is: its rules are how new
+# leads are shared out automatically (the "AI Auto-Assign" action), and the AI
+# Manager — no key, its own door (leads.access.can_run_auto_assign) — holds the
+# strategy those rules follow.
 SALES_MANAGER_MODULES = frozenset({
     'dashboard', 'leads', 'converted', 'closed-deals', 'calls', 'inventory',
-    'leaderboard', 'company-performance', 'team', 'branches',
+    'leaderboard', 'company-performance', 'team', 'branches', 'automations',
 })
 
 # role -> (is_staff, is_superuser, is_general_manager, is_manager)

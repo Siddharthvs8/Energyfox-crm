@@ -1,8 +1,9 @@
 "use client";
 /**
  * "View site visit details" — the BDE's site visit, read-only, for the stages
- * after it (purchase & logistics, project). Documentation Stage 1 shows the
- * same content on the page itself (SiteVisitCard).
+ * after it (purchase & logistics, project). Documentation Stages 1 and 2 and
+ * the Documentation tracker show the same content on the page itself
+ * (SiteVisitCard).
  *
  * The page passes in the site visit it loaded with its own data, so whoever
  * can open the page can read it and nobody else. Sections, labels and the
@@ -17,7 +18,10 @@ import {
 } from "@/components/SiteLocation";
 
 export type SiteVisitData = Record<string, any> | null;
-type Doc = { id: number; doc_type: string; file: string | null };
+// `shared`: one of the customer's documents (Aadhaar, PAN, …), kept once for
+// the lead and shown under every stage's matching slot; the rest are the
+// visit's own files (its photos, the feasibility receipt).
+type Doc = { id: number; doc_type: string; file: string | null; shared?: boolean };
 type Row = [label: string, value: string | null];
 
 const CHOICES: Record<string, Record<string, string>> = {
@@ -204,10 +208,14 @@ function SignOff({ complete }: { complete: boolean }) {
 /** Everything the BDE recorded, read-only: the pin, the form's sections, the
  *  photos and the documents. The popup above and SiteVisitCard below both show
  *  exactly this, so no stage reads a shorter survey than another. */
-export function SiteVisitContent({ siteVisit, productName, withFiles = true }: {
-  siteVisit: SiteVisitData; productName?: string | null;
-  /** False on a page that already lists the visit's files in its own gallery. */
-  withFiles?: boolean;
+/** Which of the visit's files a page shows: all of them; none, where the page
+ *  lists every one in its own gallery; or only the customer's shared
+ *  documents (Aadhaar, PAN, …), where the page already shows the visit's own
+ *  photos but not those. */
+export type VisitFiles = "all" | "none" | "shared";
+
+export function SiteVisitContent({ siteVisit, productName, files = "all" }: {
+  siteVisit: SiteVisitData; productName?: string | null; files?: VisitFiles;
 }) {
   const sv = siteVisit;
   if (!sv) {
@@ -233,7 +241,7 @@ export function SiteVisitContent({ siteVisit, productName, withFiles = true }: {
           </dl>
         </section>
       ))}
-      {withFiles && (
+      {files === "all" && (
         <>
           <Files title="Site Visit Photos" slots={PHOTO_SLOTS} docs={docs} empty="No photos were uploaded." />
           <Files title="Customer Documents" slots={DOCUMENT_SLOTS} docs={docs} empty="No documents were uploaded." />
@@ -242,6 +250,10 @@ export function SiteVisitContent({ siteVisit, productName, withFiles = true }: {
               slots={Array.from(new Set(other.map(d => d.doc_type))).map(t => [t, t.replace(/_/g, " ")] as [string, string])} />
           )}
         </>
+      )}
+      {files === "shared" && (
+        <Files title="Customer Documents" slots={DOCUMENT_SLOTS} docs={docs.filter(d => d.shared)}
+          empty="No customer documents were uploaded." />
       )}
     </>
   );
@@ -253,9 +265,9 @@ export function SiteVisitContent({ siteVisit, productName, withFiles = true }: {
  * own stage and needs it in view beside the form, not in a dialog over it.
  * Read-only: there is nothing in it to change.
  */
-export function SiteVisitCard({ siteVisit, productName, bdeName, withFiles = true, className = "" }: {
+export function SiteVisitCard({ siteVisit, productName, bdeName, files = "all", className = "" }: {
   siteVisit: SiteVisitData; productName?: string | null; bdeName?: string | null;
-  withFiles?: boolean; className?: string;
+  files?: VisitFiles; className?: string;
 }) {
   const [open, setOpen] = useState(true);
   const sv = siteVisit;
@@ -283,7 +295,7 @@ export function SiteVisitCard({ siteVisit, productName, bdeName, withFiles = tru
       </div>
       {open && (
         <div className="px-5 py-5 space-y-6">
-          <SiteVisitContent siteVisit={sv} productName={productName} withFiles={withFiles} />
+          <SiteVisitContent siteVisit={sv} productName={productName} files={files} />
         </div>
       )}
     </section>

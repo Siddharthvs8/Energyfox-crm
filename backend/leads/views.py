@@ -582,8 +582,8 @@ class LeadViewSet(viewsets.ModelViewSet):
 
     def _site_visit_for_reading(self, lead, request):
         """The site visit as the BDE left it — fields, photos and documents —
-        for the stages after it that only read it (documentation stage 1,
-        purchase, project). None when there was no visit: read here, never
+        for the stages after it that only read it (documentation stages 1 and
+        2, purchase, project). None when there was no visit: read here, never
         created as the BDE's own screen does on opening."""
         sv = getattr(lead, 'site_visit', None)
         if sv is None:
@@ -3757,7 +3757,11 @@ class LeadViewSet(viewsets.ModelViewSet):
         if self._doc_stage2_not_mine(request.user, lead):
             return Response({'error': 'This lead is not assigned to you.'}, status=status.HTTP_403_FORBIDDEN)
         DocumentationStage2.objects.get_or_create(lead=lead)
-        return Response(self._doc_stage2_payload(lead, request))
+        # The site visit as Stage 1 reads it — every field, the map pin and the
+        # customer's documents — for the read-only card on this page. Here
+        # rather than in _doc_stage2_payload, which every row of the queue uses.
+        return Response({**self._doc_stage2_payload(lead, request),
+                         'site_visit': self._site_visit_for_reading(lead, request)})
 
     @action(detail=True, methods=['post'], url_path='complete-documentation-stage2')
     def complete_documentation_stage2(self, request, pk=None):

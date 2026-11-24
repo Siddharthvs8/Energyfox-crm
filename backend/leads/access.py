@@ -198,6 +198,21 @@ def can_assign_leads(user):
     return getattr(user, 'role', '') != 'bde'
 
 
+def can_run_auto_assign(user):
+    """Who may run automatic lead assignment from the AI Manager: switch it on
+    or off, choose how leads are shared out (round robin, workload balanced),
+    and share out the unassigned leads now.
+
+    Admins, and the sales manager — handing out the sales team's leads is their
+    job, and the Automations rules that assign new leads are theirs to build.
+    """
+    if not user or not user.is_authenticated:
+        return False
+    if is_view_only(user):
+        return False
+    return bool(user.is_staff or getattr(user, 'role', '') == 'sales_manager')
+
+
 def can_edit_leads(user):
     """Who may edit a lead's details.
 

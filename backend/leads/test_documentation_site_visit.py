@@ -104,6 +104,23 @@ class DocumentationReadsTheSiteVisitTests(TestCase):
         self.assertEqual((sv['phase'], sv['product_name']), ('3ph', '5 kW On-grid'))
         self.assertEqual(Decimal(str(sv['deal_value'])), Decimal('215000'))
 
+    def test_stage_2_reads_it_too(self):
+        Lead.objects.filter(pk=self.lead.pk).update(pushed_to_doc_stage2=True,
+                                                    pushed_to_doc_stage2_at=timezone.now())
+        r = self.client.get(f'/api/leads/{self.lead.id}/documentation-stage2-detail/',
+                            HTTP_AUTHORIZATION=token_for(self.manager))
+        self.assert_whole_visit(r)
+        # The customer's own documents are marked, so the page can show them
+        # without repeating the visit's photos its gallery already has.
+        shared = [d['doc_type'] for d in r.json()['site_visit']['documents'] if d.get('shared')]
+        self.assertEqual(shared, ['aadhaar_card'])
+        # The queue does not carry it: every row would.
+        rows = self.client.get('/api/leads/documentation-stage2/',
+                               HTTP_AUTHORIZATION=token_for(self.manager)).json()
+        rows = rows if isinstance(rows, list) else rows.get('results', [])
+        self.assertEqual([row['id'] for row in rows], [self.lead.id])
+        self.assertNotIn('site_visit', rows[0])
+
     def test_the_documentation_view_only_reads(self):
         # The copy on Stage 1 is a read: the endpoint behind it takes no writes.
         r = self.client.patch(f'/api/leads/{self.lead.id}/documentation-detail/', {'roof_type': 'sheet'},
