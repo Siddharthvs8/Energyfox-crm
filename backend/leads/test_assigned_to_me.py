@@ -159,8 +159,10 @@ class BulkHandOverDatesTests(TestCase):
         lead = fresh(self.leads[0])
         self.assertEqual(lead.assigned_to_id, self.other_caller.id)
         self.assertGreater(lead.owner_since, days_ago(1))
-        # The tele caller who worked it stays on, and keeps their date.
-        self.assertEqual((lead.tele_caller_id, lead.tele_caller_since), (self.caller.id, self.then))
+        # Another tele caller takes over as its tele caller too — a lead has
+        # one, the latest — dated from now.
+        self.assertEqual(lead.tele_caller_id, self.other_caller.id)
+        self.assertGreater(lead.tele_caller_since, days_ago(1))
 
 
 class AssignedToMeListTests(TestCase):

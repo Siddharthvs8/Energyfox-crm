@@ -376,8 +376,11 @@ class Lead(models.Model):
         BDE. Without the BDE half, a lead assigned to a BDE through the owner
         field left `bde` empty and could never be marked Converted.
 
-        The tele caller stamp is sticky, so ownership ends up shared: the tele
-        caller who worked the lead keeps sight of it after handing it on.
+        A lead has one tele caller: the latest one it was given to. Handed from
+        one tele caller to another, it is the new one's and drops out of the
+        first one's list (it used to stay with the first, so it showed under
+        both). Handed on to a BDE, the tele caller stays: ownership is shared,
+        and the tele caller who worked the lead keeps sight of it.
 
         The BDE stamp is not sticky — it names whoever is working the lead now.
         Handing a lead from one BDE to another has to take it out of the first
@@ -414,7 +417,9 @@ class Lead(models.Model):
             self._loaded_assigned_to_id is not self._UNREAD
             and self.assigned_to_id != self._loaded_assigned_to_id)
         stamped = []
-        if role == 'tele_caller' and not self.tele_caller_id:
+        # Re-stamped only when the owner actually changes, as the BDE below is.
+        if role == 'tele_caller' and (owner_changed or not self.tele_caller_id) \
+                and self.tele_caller_id != owner.id:
             self.tele_caller_id = owner.id
             stamped.append('tele_caller')
         elif role == 'bde' and (owner_changed or not self.bde_id) and self.bde_id != owner.id:

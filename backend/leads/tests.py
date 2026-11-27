@@ -493,16 +493,17 @@ class TeleCallerRetainsLeadTests(TestCase):
         self.assertIn(lead.id, self.ids_for(self.caller))        # …and it's still theirs to see
         self.assertIn(lead.id, self.ids_for(self.bde))
 
-    def test_the_first_tele_caller_is_kept_not_overwritten(self):
-        """Re-assigning between tele callers must not erase who worked it first."""
-        lead = Lead.objects.create(first_name='T', last_name='Kept', phone='9996000004',
+    def test_a_lead_given_to_another_tele_caller_is_theirs_alone(self):
+        """A lead has one tele caller, the latest it was given to. It used to
+        keep the first as well, so it showed in both their lists."""
+        lead = Lead.objects.create(first_name='T', last_name='Moved', phone='9996000004',
                                    assigned_to=self.caller, value=0)
         lead.assigned_to = self.caller2
         lead.save()
         lead.refresh_from_db()
-        self.assertEqual(lead.tele_caller_id, self.caller.id)
-        self.assertIn(lead.id, self.ids_for(self.caller))
+        self.assertEqual(lead.tele_caller_id, self.caller2.id)
         self.assertIn(lead.id, self.ids_for(self.caller2))
+        self.assertNotIn(lead.id, self.ids_for(self.caller))
 
     def test_bulk_assign_stamps_too(self):
         """queryset.update() skips Lead.save(), so the bulk path needs its own stamp."""
@@ -741,7 +742,7 @@ class SharedOwnershipTests(TestCase):
         self.patch(self.admin, {'assigned_to': other.id})
         self.lead.refresh_from_db()
         self.assertIsNone(self.lead.bde_id)
-        self.assertEqual(self.lead.tele_caller_id, self.caller.id)   # first one sticks
+        self.assertEqual(self.lead.tele_caller_id, other.id)   # the latest one, not the first
 
 
 class OwnerDisplayTests(TestCase):

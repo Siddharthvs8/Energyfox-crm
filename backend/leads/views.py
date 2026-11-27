@@ -5522,8 +5522,8 @@ class LeadViewSet(viewsets.ModelViewSet):
 
         # Filter by assignee
         # A person's leads are every lead they are an owner of — the current
-        # owner, the tele caller who worked it, or the BDE on it — the same
-        # people the list's Owner column shows. Matching `assigned_to` alone lost
+        # owner, its tele caller (the latest one it was given to), or the BDE
+        # on it — the same people the list's Owner column shows. Matching `assigned_to` alone lost
         # every lead a tele caller had handed to a BDE (and every lead a BDE
         # took over from a tele caller) as soon as it had two owners.
         assigned_to = self.request.query_params.get('assigned_to')
@@ -5679,8 +5679,10 @@ class LeadViewSet(viewsets.ModelViewSet):
         a BDE is recorded as the BDE (without which the lead can never be
         converted).
 
-        The tele caller stamp is sticky; the BDE stamp is replaced, so moving a
-        lead between BDEs takes it out of the previous one's list.
+        Both stamps are replaced: a lead has one tele caller and one BDE, the
+        latest it was given to, so moving it between tele callers (or between
+        BDEs) takes it out of the previous one's list. A lead handed to a BDE
+        keeps its tele caller — this only runs for a tele caller target.
 
         Whoever is newly stamped is dated now (Lead.tele_caller_since /
         bde_since); one who already held the role keeps their date.
@@ -5688,7 +5690,7 @@ class LeadViewSet(viewsets.ModelViewSet):
         role = getattr(target_user, 'role', '') if target_user else ''
         now = timezone.now()
         if role == 'tele_caller':
-            queryset.filter(tele_caller__isnull=True).update(tele_caller=target_user,
+            queryset.exclude(tele_caller=target_user).update(tele_caller=target_user,
                                                              tele_caller_since=now)
         elif role == 'bde':
             # A lead getting its first BDE reaches the site visit stage now; one
