@@ -659,7 +659,9 @@ export default function AutomationBuilder({ domain, metaOptions, editingRule, on
                                  <div className="space-y-4">
                                     <select value={action.params.field || ""} onChange={e => updateActionParam(drawerActionIndex, 'field', e.target.value)} className="w-full px-4 py-3 bg-[#16161a] border border-white/10 rounded-xl text-sm text-white">
                                        <option value="">Property Name</option>
-                                       {conditionFields.map((f: any) => <option key={f.value} value={f.value}>{f.label}</option>)}
+                                       {/* Not the condition-only fields (Assignee): assigning a
+                                           lead is the "Assign to Specific User" action. */}
+                                       {conditionFields.filter((f: { condition_only?: boolean }) => !f.condition_only).map((f: any) => <option key={f.value} value={f.value}>{f.label}</option>)}
                                     </select>
                                     <input value={action.params.value || ""} onChange={e => updateActionParam(drawerActionIndex, 'value', e.target.value)} placeholder="Set to value..." className="w-full px-4 py-3 bg-[#16161a] border border-white/10 rounded-xl text-sm text-white" />
                                  </div>

@@ -270,6 +270,17 @@ class AutomationRuleViewSet(viewsets.ModelViewSet):
             n for n in IntegrationSettings.objects.exclude(name='')
             .order_by('name').values_list('name', flat=True)
         ]
+        # Who a lead can be assigned to, for the Assignee condition: by id, so a
+        # rule keeps working when someone is renamed, and shown with their role.
+        # B2B staff never own leads. A suspended account stays listed (and says
+        # so), so a rule that names one still reads as it was written.
+        from users.models import User, B2B_ONLY_ROLES
+        assignees = []
+        for u in (User.objects.exclude(role__in=B2B_ONLY_ROLES)
+                  .order_by('-is_active', 'first_name', 'last_name', 'username')):
+            name = f"{u.first_name} {u.last_name}".strip() or u.username
+            suspended = '' if u.is_active else ' (suspended)'
+            assignees.append({'value': str(u.id), 'label': f"{name} · {u.get_role_display()}{suspended}"})
         return Response({
             'triggers': [
                 {'value': k, 'label': v}
@@ -280,6 +291,11 @@ class AutomationRuleViewSet(viewsets.ModelViewSet):
                 {'value': 'status', 'label': 'Status', 'type': 'select', 'options': [
                     'new', 'follow_up', 'positive', 'interested', 'not_interested', 'converted',
                 ]},
+                # The lead's owner — who it is assigned to. "Is Empty" matches an
+                # unassigned lead. A condition only: Update Field cannot set it,
+                # assigning is the "Assign to Specific User" action.
+                {'value': 'assigned_to', 'label': 'Assignee', 'type': 'select', 'options': assignees,
+                 'condition_only': True},
                 # Which Meta Lead Ads account (branch) the lead came from — lets a
                 # rule route, assign or notify per branch.
                 {'value': 'meta_integration_name', 'label': 'Meta Integration (Branch)',

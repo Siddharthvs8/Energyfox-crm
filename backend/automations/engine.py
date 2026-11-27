@@ -270,6 +270,9 @@ def _evaluate_conditions(rule: AutomationRule, obj) -> bool:
 _RELATED_FIELDS = {
     # Which Meta Lead Ads account (branch) the lead arrived from.
     'meta_integration_name': lambda o: getattr(getattr(o, 'meta_integration', None), 'name', '') or '',
+    # The owner by id (the builder's Assignee condition): the attribute itself
+    # would compare a User, and match on whatever it printed as.
+    'assigned_to': lambda o: getattr(o, 'assigned_to_id', None) or '',
     'assigned_to_name': lambda o: (
         f"{o.assigned_to.first_name} {o.assigned_to.last_name}".strip() or o.assigned_to.username
     ) if getattr(o, 'assigned_to', None) else '',
