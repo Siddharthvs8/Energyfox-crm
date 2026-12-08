@@ -2,7 +2,7 @@
 import { APP_SLUG } from "@/lib/config";
 import { getApiBase } from "@/lib/mock-data";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { isSpectator } from "@/lib/spectator";
 import { PageSkeleton } from "@/components/Skeleton";
@@ -77,6 +77,10 @@ type Schedule = {
   ticker_last_error?: string;
 };
 
+/** `times` with `t` added, in order. Unchanged when `t` is empty or already in it. */
+const withTime = (times: string[], t: string) =>
+  t && !times.includes(t) ? [...times, t].sort() : times;
+
 /* A short list rather than the full IANA set: these are the zones EnergyFox
    actually operates in or reports against, and a 400-entry dropdown on a phone
    is worse than no dropdown. */
@@ -136,6 +140,21 @@ export default function MetaPage() {
     Date.now() - new Date(schedule.last_checked_at).getTime() < 5 * 60 * 1000;
   const [newTime, setNewTime] = useState("");
   const [savingSchedule, setSavingSchedule] = useState(false);
+  /* The schedule as the server last returned it, so the screen can tell its
+     own unsaved edits apart from what will actually run. */
+  const [savedSchedule, setSavedSchedule] = useState<Schedule | null>(null);
+  const timeBoxRef = useRef<HTMLInputElement>(null);
+  const [timeError, setTimeError] = useState("");
+  // What Save would send: a time still in the box counts, added or not.
+  const draftTimes = withTime(schedule.times, newTime);
+  const unsavedSchedule = !!savedSchedule && (
+    savedSchedule.enabled !== schedule.enabled ||
+    savedSchedule.timezone !== schedule.timezone ||
+    draftTimes.join(",") !== (savedSchedule.times || []).join(",")
+  );
+  /* Off dims the times and the zone, but not Save: switching the sync off is
+     itself a change that has to be saved. */
+  const offCls = schedule.enabled ? "" : "opacity-50 pointer-events-none";
 
   const [summary, setSummary] = useState<{
     connected: boolean;
@@ -171,7 +190,11 @@ export default function MetaPage() {
   const fetchSchedule = useCallback(async () => {
     try {
       const res = await fetch(`${getApiBase(domain)}/api/integration-settings/sync-schedule/`, { headers: authHeader() });
-      if (res.ok) setSchedule(await res.json());
+      if (res.ok) {
+        const data = await res.json();
+        setSchedule(data);
+        setSavedSchedule(data);
+      }
     } catch { /* keep page usable */ }
   }, [domain]);
 
@@ -202,21 +225,40 @@ export default function MetaPage() {
     setTimeout(() => setMsg(null), 4000);
   };
 
+  const addTime = () => {
+    if (!newTime) return;
+    setSchedule(s => ({ ...s, times: withTime(s.times, newTime) }));
+    setNewTime("");
+  };
+
   const saveSchedule = async () => {
+    // A time typed into the box is meant to be saved even if "Add time" was
+    // never pressed. Save used to leave it out and still report "Saved".
+    // A half-typed one (no minutes, or no AM/PM) reads as "", so stop and say
+    // so rather than save without it.
+    if (timeBoxRef.current?.validity.badInput) {
+      setTimeError("Finish this time (hours, minutes and AM/PM) or clear it, then save.");
+      timeBoxRef.current.focus();
+      return;
+    }
+    setTimeError("");
     setSavingSchedule(true);
     try {
       const res = await fetch(`${getApiBase(domain)}/api/integration-settings/sync-schedule/`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...authHeader() },
-        body: JSON.stringify({ enabled: schedule.enabled, times: schedule.times, timezone: schedule.timezone }),
+        body: JSON.stringify({ enabled: schedule.enabled, times: draftTimes, timezone: schedule.timezone }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setSchedule(data);
+        setSavedSchedule(data);
+        setNewTime("");
         // The rows show "next sync", which the schedule has just moved.
         await fetchIntegrations();
-        flash("ok", schedule.enabled && schedule.times.length
-          ? `Saved. Syncing at ${schedule.times.join(", ")} ${schedule.timezone}.`
+        // Report what the server kept, not what was sent.
+        flash("ok", data.enabled && data.times?.length
+          ? `Saved. Syncing at ${data.times.join(", ")} ${data.timezone}.`
           : "Saved.");
       } else {
         // The server is the authority on a bad time or zone; show what it said.
@@ -391,9 +433,9 @@ export default function MetaPage() {
             </label>
           </div>
 
-          <div className={schedule.enabled ? "" : "opacity-50 pointer-events-none"}>
-            <label className="block text-xs font-semibold text-slate-600 mb-1.5">Sync at</label>
-            <div className="flex flex-wrap items-center gap-2 mb-4">
+          <div>
+            <label className={`block text-xs font-semibold text-slate-600 mb-1.5 ${offCls}`}>Sync at</label>
+            <div className={`flex flex-wrap items-center gap-2 mb-4 ${offCls}`}>
               {schedule.times.map(t => (
                 <span key={t} className="inline-flex items-center gap-2 bg-indigo-50 text-indigo-700 rounded-xl pl-3 pr-2 py-1.5 text-sm font-semibold">
                   {t}
@@ -407,26 +449,27 @@ export default function MetaPage() {
                 </span>
               ))}
               <input
+                ref={timeBoxRef}
                 type="time"
                 value={newTime}
-                onChange={e => setNewTime(e.target.value)}
+                onChange={e => { setNewTime(e.target.value); setTimeError(""); }}
+                onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addTime(); } }}
                 className="border border-slate-200 rounded-xl px-3 py-1.5 text-sm outline-none focus:border-indigo-400"
               />
               <button
-                onClick={() => {
-                  if (!newTime || schedule.times.includes(newTime)) return;
-                  setSchedule({ ...schedule, times: [...schedule.times, newTime].sort() });
-                  setNewTime("");
-                }}
+                onClick={addTime}
                 disabled={!newTime || schedule.times.includes(newTime)}
                 className="px-3 py-1.5 rounded-xl text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 disabled:opacity-40"
               >
                 Add time
               </button>
             </div>
+            {timeError && (
+              <p className="text-xs font-semibold text-red-600 -mt-2 mb-4">{timeError}</p>
+            )}
 
             <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-              <div className="flex-1">
+              <div className={`flex-1 ${offCls}`}>
                 <label className="block text-xs font-semibold text-slate-600 mb-1.5">Time zone</label>
                 <select
                   value={schedule.timezone}
@@ -450,7 +493,12 @@ export default function MetaPage() {
               </button>
             </div>
 
-            {schedule.times.length === 0 && (
+            {unsavedSchedule && (
+              <p className="text-xs font-semibold text-amber-600 mt-3">
+                Not saved yet. Press Save schedule to keep these changes.
+              </p>
+            )}
+            {draftTimes.length === 0 && (
               <p className="text-xs font-semibold text-amber-600 mt-3">
                 No times set — nothing will sync automatically. Sync Now still works.
               </p>
