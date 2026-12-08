@@ -79,8 +79,10 @@ const useSV = () => {
   return c;
 };
 
-function Text({ k, label, placeholder, digits, maxLength }: {
+function Text({ k, label, placeholder, digits, maxLength, id }: {
   k: TextKey; label: string; placeholder?: string; digits?: boolean; maxLength?: number;
+  /** Lets a later section link back to this field (see FromAbove). */
+  id?: string;
 }) {
   const { form, set, canEdit } = useSV();
   // A digits-only field drops anything else as it is typed, so a pasted value
@@ -91,8 +93,8 @@ function Text({ k, label, placeholder, digits, maxLength }: {
   };
   return (
     <div>
-      <label className={labelCls}>{label}</label>
-      <input value={form[k]} onChange={e => set(k, clean(e.target.value))} placeholder={placeholder}
+      <label htmlFor={id} className={labelCls}>{label}</label>
+      <input id={id} value={form[k]} onChange={e => set(k, clean(e.target.value))} placeholder={placeholder}
         maxLength={maxLength} inputMode={digits ? "numeric" : undefined}
         disabled={!canEdit} className={`${inputCls} disabled:opacity-70 disabled:cursor-not-allowed`} />
     </div>
@@ -120,8 +122,9 @@ function YesNo({ k, label }: { k: TextKey; label: string }) {
 // delete control) and lets the BDE add more (multiple files allowed). Uploads/deletes
 // happen immediately via the SiteVisitDocument endpoints.
 /* The uploaded-file list for a slot, shared by the plain and PDF slot renderers. */
-function SVDocList({ docType }: { docType: string }) {
-  const { documents, canEdit, apiBase, deleteDoc } = useSV();
+function SVDocList({ docType, readOnly = false }: { docType: string; readOnly?: boolean }) {
+  const { documents, canEdit: canEditForm, apiBase, deleteDoc } = useSV();
+  const canEdit = canEditForm && !readOnly;
   const mine = documents.filter(d => d.doc_type === docType);
   if (!mine.length) return null;
   return (
@@ -151,12 +154,16 @@ function PdfMultiField({ docType, label }: { docType: string; label: string }) {
   );
 }
 
-function MultiFileField({ docType, label }: { docType: string; label: string }) {
+function MultiFileField({ docType, label, id }: {
+  docType: string; label: string;
+  /** Lets a later section link back to this slot (see FromAbove). */
+  id?: string;
+}) {
   const { documents, canEdit, apiBase, addDocs, deleteDoc, uploadingType } = useSV();
   const mine = documents.filter(d => d.doc_type === docType);
   const busy = uploadingType === docType;
   return (
-    <div>
+    <div id={id}>
       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">{label}</label>
       {mine.length > 0 && (
         <ul className="mb-2 space-y-1">
@@ -177,6 +184,67 @@ function MultiFileField({ docType, label }: { docType: string; label: string }) 
         <input type="file" accept="image/*,application/pdf" multiple disabled={!canEdit || busy} className="hidden"
           onChange={e => { const fs = Array.from(e.target.files || []); e.currentTarget.value = ""; addDocs(docType, fs); }} />
       </label>
+    </div>
+  );
+}
+
+/* A link back to where a field is actually entered: scrolls to it and, when it
+   is a box that can be typed in, puts the cursor there. */
+function FromAbove({ section, targetId }: { section: string; targetId: string }) {
+  const go = () => {
+    const el = document.getElementById(targetId);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (el instanceof HTMLInputElement && !el.disabled) el.focus({ preventScroll: true });
+  };
+  return (
+    <button type="button" onClick={go} className="font-semibold text-indigo-600 hover:underline">
+      {section}
+    </button>
+  );
+}
+
+/* A value entered in an earlier section, repeated read-only where a later one
+   needs it, so nobody types it twice. Both read the same form field, so it
+   follows the typing above before anything is saved. */
+function InheritedText({ k, label, section, targetId }: {
+  k: TextKey; label: string; section: string; targetId: string;
+}) {
+  const { form, canEdit } = useSV();
+  const empty = !form[k].trim();
+  return (
+    <div>
+      <label className={labelCls}>{label}</label>
+      <input type="text" readOnly tabIndex={-1} value={form[k]} placeholder="Not filled in yet"
+        aria-label={`${label}, from ${section}`} title={`Entered under ${section}. Change it there.`}
+        className={`${inputCls} bg-slate-100 text-slate-700 cursor-not-allowed`} />
+      <p className="mt-1 text-[11px] text-slate-400">
+        {empty && canEdit
+          ? <>Enter it under <FromAbove section={section} targetId={targetId} />. It shows here on its own.</>
+          : <>From <FromAbove section={section} targetId={targetId} /> above.</>}
+      </p>
+    </div>
+  );
+}
+
+/* A document slot from an earlier section, listed read-only where a later one
+   needs it. Uploading and deleting stay with the original slot. */
+function InheritedFiles({ docType, label, section, targetId }: {
+  docType: string; label: string; section: string; targetId: string;
+}) {
+  const { documents, canEdit } = useSV();
+  const has = documents.some(d => d.doc_type === docType);
+  return (
+    <div>
+      <label className={labelCls}>{label}</label>
+      {has
+        ? <SVDocList docType={docType} readOnly />
+        : <p className="mb-1 text-[12px] font-semibold text-slate-400">Not uploaded yet</p>}
+      <p className="text-[11px] text-slate-400">
+        {!has && canEdit
+          ? <>Add it under <FromAbove section={section} targetId={targetId} />. It shows here on its own.</>
+          : <>From <FromAbove section={section} targetId={targetId} /> above.</>}
+      </p>
     </div>
   );
 }
@@ -661,7 +729,7 @@ ${field}: ${Array.isArray(msg) ? msg[0] : msg}`;
           <Select k="phase" label="Phase" options={[{ value: "1ph", label: "1 Phase" }, { value: "3ph", label: "3 Phase" }]} />
           <Text k="building_height" label="Building Height" />
           <Text k="panel_to_inverter_distance" label="Solar Panel to Inverter Distance" />
-          <Text k="kseb_section" label="KSEB Section" />
+          <Text k="kseb_section" label="KSEB Section" id="sv-kseb-section" />
           <Text k="feasible_capacity" label="Feasible Capacity" />
           <Text k="plant_capacity" label="Plant Capacity" placeholder="e.g. 5 kW" />
           <YesNo k="transformer_feasibility" label="Transformer Feasibility" />
@@ -704,7 +772,7 @@ ${field}: ${Array.isArray(msg) ? msg[0] : msg}`;
 
           {/* General documents (always needed) */}
           <SectionTitle>Customer Documents</SectionTitle>
-          <MultiFileField docType="kseb_bill_file" label="KSEB Bill" />
+          <MultiFileField docType="kseb_bill_file" label="KSEB Bill" id="sv-kseb-bill" />
           <MultiFileField docType="aadhaar_card" label="Aadhaar Card" />
           <MultiFileField docType="pan_card" label="PAN Card" />
           <MultiFileField docType="passbook" label="Passbook" />
@@ -730,10 +798,13 @@ ${field}: ${Array.isArray(msg) ? msg[0] : msg}`;
               <SectionTitle>Loan Documents</SectionTitle>
               <Text k="loan_amount" label="Required Loan Amount (₹)" placeholder="e.g. 250000" />
               <Text k="email_linked_to_itr" label="Email linked to Passbook" placeholder="email@example.com" />
-              {/* Already captured above / in Electrical & Supply — shown here so the
-                  loan paperwork is complete in one place. Same underlying data. */}
-              <MultiFileField docType="kseb_bill_file" label="KSEB Bill" />
-              <Text k="kseb_section" label="KSEB Section" />
+              {/* Entered once, further up (Customer Documents, Electrical & Supply).
+                  Shown here read-only so the loan paperwork reads complete in one
+                  place without asking for them a second time. */}
+              <InheritedFiles docType="kseb_bill_file" label="KSEB Bill"
+                section="Customer Documents" targetId="sv-kseb-bill" />
+              <InheritedText k="kseb_section" label="KSEB Section"
+                section="Electrical & Supply" targetId="sv-kseb-section" />
               {loanNeedsItr ? (
                 <MultiFileField docType="itr_report" label="ITR Report" />
               ) : (

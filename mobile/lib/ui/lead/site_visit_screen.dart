@@ -575,8 +575,19 @@ class _SiteVisitScreenState extends State<SiteVisitScreen> {
                         'Email linked to passbook',
                         hint: 'email@example.com',
                       ),
-                      _docSlot('kseb_bill_file', 'KSEB bill'),
-                      _text('kseb_section', 'KSEB section'),
+                      // Entered once, further up. Shown here read-only so the
+                      // loan paperwork reads complete in one place without
+                      // asking for them a second time.
+                      _inheritedDocs(
+                        'kseb_bill_file',
+                        'KSEB bill',
+                        from: 'Customer documents',
+                      ),
+                      _inheritedText(
+                        'kseb_section',
+                        'KSEB section',
+                        from: 'Electrical & supply',
+                      ),
                       if (loanAmount > _itrRequiredAbove)
                         _docSlot('itr_report', 'ITR report')
                       else
@@ -925,10 +936,127 @@ class _SiteVisitScreenState extends State<SiteVisitScreen> {
     );
   }
 
+  /// A text field entered in an earlier group, repeated read-only where a
+  /// later group needs it, so nobody types it twice. It listens to that
+  /// field's controller rather than reading [_values], because the screen does
+  /// not rebuild on every keystroke and the copy would fall behind the typing.
+  Widget _inheritedText(String key, String label, {required String from}) {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _controllerFor(key),
+      builder: (context, value, _) {
+        final empty = value.text.trim().isEmpty;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: InputDecorator(
+            decoration: InputDecoration(
+              labelText: label,
+              helperText: empty && _canEdit
+                  ? 'Enter it under $from above. It shows here on its own.'
+                  : 'From $from above.',
+              helperMaxLines: 2,
+              filled: true,
+            ),
+            child: Text(
+              empty ? 'Not filled in yet' : value.text,
+              style: TextStyle(
+                fontSize: 15,
+                color: empty
+                    ? Theme.of(context).colorScheme.onSurfaceVariant
+                    : null,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// A document slot from an earlier group, listed read-only where a later
+  /// group needs it. Uploading and deleting stay with the original slot.
+  Widget _inheritedDocs(String docType, String label, {required String from}) {
+    final scheme = Theme.of(context).colorScheme;
+    final mine = _documents.where((d) => d['doc_type'] == docType).toList();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FieldLabel(label),
+          if (mine.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Not uploaded yet',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          for (final doc in mine) _docRow(doc, deletable: false),
+          Text(
+            mine.isEmpty && _canEdit
+                ? 'Add it under $from above. It shows here on its own.'
+                : 'From $from above.',
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.4,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// One uploaded file: its name, which opens it, and a delete control when
+  /// [deletable].
+  Widget _docRow(Map<String, dynamic> doc, {required bool deletable}) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          Icon(
+            Icons.insert_drive_file_outlined,
+            size: 15,
+            color: Brand.success,
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: InkWell(
+              onTap: () => _openDoc(doc),
+              child: Text(
+                _fileName(doc),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Brand.success,
+                  decoration: TextDecoration.underline,
+                ),
+              ),
+            ),
+          ),
+          if (deletable)
+            IconButton(
+              onPressed: () => _deleteDoc(doc),
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(),
+              padding: const EdgeInsets.all(6),
+              icon: Icon(Icons.close_rounded, size: 16, color: scheme.error),
+            ),
+        ],
+      ),
+    );
+  }
+
   /// One document slot: every file already uploaded against this doc_type,
   /// plus a way to add more. Uploads and deletes take effect immediately.
   Widget _docSlot(String docType, String label) {
-    final scheme = Theme.of(context).colorScheme;
     final mine = _documents.where((d) => d['doc_type'] == docType).toList();
     final busy = _uploading == docType;
 
@@ -938,48 +1066,7 @@ class _SiteVisitScreenState extends State<SiteVisitScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           FieldLabel(label),
-          for (final doc in mine)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.insert_drive_file_outlined,
-                    size: 15,
-                    color: Brand.success,
-                  ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: InkWell(
-                      onTap: () => _openDoc(doc),
-                      child: Text(
-                        _fileName(doc),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: Brand.success,
-                          decoration: TextDecoration.underline,
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (_canEdit)
-                    IconButton(
-                      onPressed: () => _deleteDoc(doc),
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(),
-                      padding: const EdgeInsets.all(6),
-                      icon: Icon(
-                        Icons.close_rounded,
-                        size: 16,
-                        color: scheme.error,
-                      ),
-                    ),
-                ],
-              ),
-            ),
+          for (final doc in mine) _docRow(doc, deletable: _canEdit),
           const SizedBox(height: 4),
           OutlinedButton.icon(
             onPressed: (!_canEdit || busy) ? null : () => _addDocs(docType),
