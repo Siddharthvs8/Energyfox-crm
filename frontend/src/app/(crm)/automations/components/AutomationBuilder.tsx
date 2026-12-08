@@ -45,6 +45,33 @@ const ACTION_ICONS: Record<string, string> = {
   send_whatsapp: "💬",
 };
 
+type ValueOption = string | { value: string | number; label?: string };
+
+/** The value box of a condition on a field with a fixed list (status, source,
+ *  assignee, the True/False flags…).
+ *
+ *  The engine ignores case, so a saved value picks its option however it was
+ *  typed. A saved value that matches no option (typed by hand before the field
+ *  had a list, or since gone from it) is still shown, marked, rather than the
+ *  box looking empty while the rule quietly keeps it. */
+function ValueSelect({ value, options, onChange }: {
+  value: string; options: ValueOption[]; onChange: (v: string) => void;
+}) {
+  const opts = options.map(o => typeof o === "string"
+    ? { value: o, label: o }
+    : { value: String(o.value), label: o.label ?? String(o.value) });
+  const current = value == null ? "" : String(value);
+  const match = opts.find(o => o.value.toLowerCase() === current.toLowerCase());
+  return (
+    <select value={match ? match.value : current} onChange={e => onChange(e.target.value)}
+      className="w-full px-3 py-2 bg-black/50 border border-white/10 rounded-lg text-sm text-white">
+      <option value="">Select value...</option>
+      {current && !match && <option value={current}>{current} (not in list)</option>}
+      {opts.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+}
+
 export default function AutomationBuilder({ domain, metaOptions, editingRule, onClose, onSuccess }: Props) {
   const { statusOptions } = useLeadStatuses(domain);
 
@@ -129,7 +156,10 @@ export default function AutomationBuilder({ domain, metaOptions, editingRule, on
   const addCondition = () => setConditions([...conditions, { field: "source", operator: "equals", value: "" }]);
   const removeCondition = (i: number) => setConditions(conditions.filter((_, idx) => idx !== i));
   const updateCondition = (i: number, key: string, val: any) => {
-    setConditions(conditions.map((c, idx) => idx === i ? { ...c, [key]: val } : c));
+    // A value chosen for one field means nothing for another (a status is not
+    // a source), so switching the field starts the value afresh.
+    setConditions(conditions.map((c, idx) => idx !== i ? c
+      : key === 'field' ? { ...c, field: val, value: "" } : { ...c, [key]: val }));
   };
 
   const addAction = (type: string) => {
@@ -430,18 +460,13 @@ export default function AutomationBuilder({ domain, metaOptions, editingRule, on
                                  </select>
                                  {!isNoValueOp && (
                                     selectedField?.type === 'select' || cond.field === 'status' ? (
-                                       <select value={cond.value} onChange={e => updateCondition(i, 'value', e.target.value)} className="w-full px-3 py-2 bg-black/50 border border-white/10 rounded-lg text-sm text-white">
-                                          <option value="">Select value...</option>
-                                          {/* Status keeps its labelled options; every other select
-                                              field supplies its own list (e.g. Meta integrations). */}
-                                          {cond.field === 'status'
-                                            ? statusOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)
-                                            : (selectedField?.options || []).map((opt: any) => {
-                                                const v = typeof opt === 'string' ? opt : opt.value;
-                                                const l = typeof opt === 'string' ? opt : (opt.label ?? opt.value);
-                                                return <option key={v} value={v}>{l}</option>;
-                                              })}
-                                       </select>
+                                       <ValueSelect
+                                          value={cond.value}
+                                          onChange={v => updateCondition(i, 'value', v)}
+                                          /* Status keeps its labelled options; every other select
+                                             field supplies its own list (sources, Meta integrations…). */
+                                          options={cond.field === 'status' ? statusOptions : selectedField?.options || []}
+                                       />
                                     ) : (
                                        <input value={cond.value} onChange={e => updateCondition(i, 'value', e.target.value)} placeholder="Filter value" type={selectedField?.type === 'number' ? 'number' : 'text'} className="w-full px-3 py-2 bg-black/50 border border-white/10 rounded-lg text-sm text-white" />
                                     )

@@ -9,6 +9,18 @@ from .serializers import AutomationRuleSerializer, AutomationLogSerializer
 from .engine import fire_trigger
 
 
+# The lead sources the app itself writes, in the order people look for them:
+# the lead form (and the import's aliases) and the call webhooks.
+KNOWN_SOURCES = [
+    ('meta_ads', 'Meta Ads'), ('manual', 'Manual'), ('website', 'Website'),
+    ('referral', 'Referral'), ('linkedin', 'LinkedIn'),
+    ('inbound_call', 'Inbound Call'), ('voxbay', 'Voxbay Call'), ('exotel', 'Exotel Call'),
+]
+
+# The pipeline flags are booleans, which the engine compares as "True"/"False".
+YES_NO = [{'value': 'True', 'label': 'True'}, {'value': 'False', 'label': 'False'}]
+
+
 # ── Prebuilt automation recipes (Templates gallery) ──────────────────────────
 # The frontend opens the builder pre-filled with these so the user can pick
 # specific agents/teams before saving.
@@ -281,13 +293,30 @@ class AutomationRuleViewSet(viewsets.ModelViewSet):
             name = f"{u.first_name} {u.last_name}".strip() or u.username
             suspended = '' if u.is_active else ' (suspended)'
             assignees.append({'value': str(u.id), 'label': f"{name} · {u.get_role_display()}{suspended}"})
+        # Lead sources for the Source condition, as the codes leads store
+        # ("meta_ads", not "Meta Ads"), because a typed label never matched.
+        # The sources the app writes come first, then any other value already
+        # on a lead (an imported sheet keeps its own), so every real source is
+        # offered. The engine ignores case, so case variants are one option,
+        # spelt the way most leads spell it.
+        from django.db.models import Count
+        from leads.models import Lead
+        known = {code for code, _ in KNOWN_SOURCES}
+        extras = {}
+        for row in (Lead.objects.exclude(source='').values('source')
+                    .annotate(n=Count('id')).order_by('-n', 'source')):
+            key = row['source'].lower()
+            if key not in known and key not in extras:
+                extras[key] = row['source']
+        sources = ([{'value': code, 'label': label} for code, label in KNOWN_SOURCES]
+                   + [{'value': s, 'label': s} for s in sorted(extras.values(), key=str.lower)])
         return Response({
             'triggers': [
                 {'value': k, 'label': v}
                 for k, v in AutomationRule.TRIGGER_CHOICES
             ],
             'condition_fields': [
-                {'value': 'source', 'label': 'Source', 'type': 'text'},
+                {'value': 'source', 'label': 'Source', 'type': 'select', 'options': sources},
                 {'value': 'status', 'label': 'Status', 'type': 'select', 'options': [
                     'new', 'follow_up', 'positive', 'interested', 'not_interested', 'converted',
                 ]},
@@ -310,12 +339,12 @@ class AutomationRuleViewSet(viewsets.ModelViewSet):
                 {'value': 'notes', 'label': 'Notes', 'type': 'text'},
                 {'value': 'installation_location', 'label': 'Installation Location', 'type': 'text'},
                 # Pipeline flags (compare against "True" / "False")
-                {'value': 'is_lost', 'label': 'Deal Lost (True/False)', 'type': 'text'},
-                {'value': 'pushed_to_documentation', 'label': 'In Documentation — Closed Deal (True/False)', 'type': 'text'},
-                {'value': 'pushed_to_purchase', 'label': 'In Purchase & Logistics (True/False)', 'type': 'text'},
-                {'value': 'pushed_to_doc_stage2', 'label': 'In Documentation Stage 2 (True/False)', 'type': 'text'},
-                {'value': 'pushed_to_warranty', 'label': 'In Warranty (True/False)', 'type': 'text'},
-                {'value': 'pushed_to_liasoning', 'label': 'In Liasoning & Service (True/False)', 'type': 'text'},
+                {'value': 'is_lost', 'label': 'Deal Lost (True/False)', 'type': 'select', 'options': YES_NO},
+                {'value': 'pushed_to_documentation', 'label': 'In Documentation — Closed Deal (True/False)', 'type': 'select', 'options': YES_NO},
+                {'value': 'pushed_to_purchase', 'label': 'In Purchase & Logistics (True/False)', 'type': 'select', 'options': YES_NO},
+                {'value': 'pushed_to_doc_stage2', 'label': 'In Documentation Stage 2 (True/False)', 'type': 'select', 'options': YES_NO},
+                {'value': 'pushed_to_warranty', 'label': 'In Warranty (True/False)', 'type': 'select', 'options': YES_NO},
+                {'value': 'pushed_to_liasoning', 'label': 'In Liasoning & Service (True/False)', 'type': 'select', 'options': YES_NO},
             ],
             'operators': [
                 {'value': 'equals', 'label': 'Equals'},
